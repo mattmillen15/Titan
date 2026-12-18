@@ -114,54 +114,55 @@ def parse_args():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__.split('\n\n', 1)[1])
 
+    # Menu order = order of use: target, credentials, Kerberos, what to dump, output.
     p.add_argument('target_string', nargs='?', metavar='[[domain/]user[:pass]@]host',
-                   help='impacket-style target string (alternative to -u/-d/-p/-t)')
-
-    add_auth_args(p)
-
+                   help='impacket-style target: everything in one string')
     tgt = p.add_argument_group('Target')
     tg = tgt.add_mutually_exclusive_group()
-    tg.add_argument('-t', '--target', metavar='HOST')
+    tg.add_argument('-t', '--target', metavar='HOST',
+                    help='target host (IP or FQDN; FQDN when using Kerberos)')
     tg.add_argument('-f', '--file', metavar='HOSTS_FILE', type=argparse.FileType('r'),
                     help='File of hosts (one per line; supports CIDR and dash ranges)')
 
+    add_auth_args(p)
+
     what = p.add_argument_group(
         'What to dump',
-        'Default (no flags): SAM + LSA. Use -A/--all or combine flags as needed.')
+        'Default (no flags): SAM + LSA. Combine flags as needed; -A takes everything.')
     what.add_argument('-A', '--all', '--dump-everything', action='store_true', dest='dump_everything',
-                      help='SAM + LSA + DCC2 + DPAPI. -A is the short form.')
-    what.add_argument('--sam',   action='store_true', help='Dump SAM hashes')
-    what.add_argument('--lsa',   action='store_true', help='Dump LSA secrets + service creds')
-    what.add_argument('--cache', action='store_true', help='Dump DCC2 cached domain credentials')
+                      help='SAM + LSA + DCC2 + DPAPI')
+    what.add_argument('--sam',   action='store_true', help='SAM hashes (local accounts)')
+    what.add_argument('--lsa',   action='store_true', help='LSA secrets + service accounts')
+    what.add_argument('--cache', action='store_true', help='DCC2 cached domain credentials')
     what.add_argument('--dpapi', action='store_true',
-                      help='Dump DPAPI credentials (Chrome/Edge/Brave passwords+cookies, '
-                           'WiFi PSKs, Azure WAM tokens, RDCMan creds, CredMan, SCCM) '
-                           'via Smb2Client + WMI — no LSASS touch')
-    # Legacy skip flags (kept for backwards compat)
+                      help='DPAPI credentials (Chrome/Edge/Brave passwords+cookies, WiFi PSKs, '
+                           'Azure WAM tokens, RDCMan creds, CredMan, SCCM) via Smb2Client + WMI — no LSASS touch')
+    what.add_argument('--ntds', action='store_true',
+                      help='DCSync — dump NTDS via MS-DRSR from the DC (-t DC, -dc-ip DC)')
+    what.add_argument('-just-dc-user', '--just-dc-user', metavar='USER', dest='just_dc_user',
+                      help='DCSync only this user (implies --ntds)')
+    what.add_argument('--backupkey', action='store_true',
+                      help='DPAPI domain backup key from the DC (saved as PEM for --dpapi)')
+    # Legacy / internal switches (kept for backwards compat)
     what.add_argument('--no-sam',   action='store_true', help=argparse.SUPPRESS)
     what.add_argument('--no-lsa',   action='store_true', help=argparse.SUPPRESS)
     what.add_argument('--no-cache', action='store_true', help=argparse.SUPPRESS)
+    what.add_argument('--backupkey-out', metavar='FILE', help=argparse.SUPPRESS)
+    what.add_argument('--dpapi-backupkey', metavar='FILE', help=argparse.SUPPRESS)
+    what.add_argument('--dpapi-no-system', action='store_true', help=argparse.SUPPRESS)
+    what.add_argument('--just-dc-ntlm', action='store_true', help=argparse.SUPPRESS)
+    what.add_argument('--no-dn', action='store_true', help=argparse.SUPPRESS)
 
-    p.add_argument('--ntds', action='store_true',
-                   help='DCSync — dump NTDS via MS-DRSR (use -dc-ip/-K to specify DC)')
-    p.add_argument('-just-dc-user', '--just-dc-user', metavar='USER', dest='just_dc_user',
-                   help='DCSync only this user (implies --ntds). -just-dc-user is impacket-style.')
-    p.add_argument('--backupkey', action='store_true',
-                   help='Extract DPAPI domain backup key from DC (saves PEM for --dpapi-backupkey)')
-    p.add_argument('--backupkey-out', metavar='FILE', help=argparse.SUPPRESS)
-    p.add_argument('--dpapi-backupkey', metavar='FILE', help=argparse.SUPPRESS)
-    p.add_argument('--dpapi-no-system', action='store_true', help=argparse.SUPPRESS)
-    p.add_argument('--just-dc-ntlm', action='store_true', help=argparse.SUPPRESS)
-    p.add_argument('--no-dn', action='store_true', help=argparse.SUPPRESS)
-
-    p.add_argument('-o', '--output', '--output-dir', metavar='DIR', default=None,
-                   dest='output_dir',
-                   help='Write output files here (-o is the short form)')
-    p.add_argument('-j', '--threads', metavar='N', type=int, default=1,
-                   help='Parallel threads for -f multi-host mode (default: 1)')
-    p.add_argument('--timeout', metavar='SEC', type=float, default=3,
-                   help='TCP connect timeout in seconds (default: 3)')
-    p.add_argument('-v', '--verbose', action='store_true')
+    out = p.add_argument_group('Output')
+    out.add_argument('-o', '--output', '--output-dir', metavar='DIR', default=None,
+                     dest='output_dir',
+                     help='write per-host output files here')
+    out.add_argument('-j', '--threads', metavar='N', type=int, default=1,
+                     help='parallel hosts for -f mode (default: 1)')
+    out.add_argument('--timeout', metavar='SEC', type=float, default=3,
+                     help='TCP connect timeout in seconds (default: 3)')
+    out.add_argument('-v', '--verbose', action='store_true',
+                     help='show every Titanis command line and its stderr')
 
     args = p.parse_args()
 

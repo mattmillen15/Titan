@@ -53,9 +53,30 @@ def _has_dotnet8(root: str) -> bool:
         return False
 
 
+def _kdc_from_dns(domain: str) -> str:
+    """_ldap._tcp.dc._msdcs.<domain> SRV -> A record, like impacket's DC discovery. '' when unknown."""
+    domain = (domain or '').strip().rstrip('.')
+    if not domain:
+        return ''
+    try:
+        import dns.resolver
+        srv = next(iter(dns.resolver.resolve(f'_ldap._tcp.dc._msdcs.{domain}', 'SRV')))
+        host = str(srv.target).rstrip('.')
+        return str(next(iter(dns.resolver.resolve(host, 'A'))))
+    except Exception:
+        return ''
+
+
+_KERBEROS_RUN = {'on': False}
+
+
 def make_env() -> dict:
     """Build an environment dict with DOTNET_ROOT set to a .NET 8 installation."""
     env = os.environ.copy()
+    if not _KERBEROS_RUN['on']:
+        # Titanis imports KRB5CCNAME as its ticket cache on its own; a stale ticket must not turn a
+        # password run into a half-Kerberos one
+        env.pop('KRB5CCNAME', None)
     dotnet_root = env.get('DOTNET_ROOT', '')
 
     # Re-search if DOTNET_ROOT is missing, invalid, or doesn't have .NET 8.
@@ -153,16 +174,15 @@ def add_auth_args(parser):
 
     kerb = parser.add_argument_group('Kerberos')
     kerb.add_argument('-k', '--kerberos', action='store_true',
-                      help='Use Kerberos auth. Auto-reads KRB5CCNAME env var. '
-                           'Combine with --ccache to override the env var.')
-    kerb.add_argument('-K', '--kdc', '-dc-ip', metavar='HOST[:PORT]',
-                      help='KDC / DC IP or FQDN. -dc-ip is the impacket-style alias.')
-    kerb.add_argument('--aes-key', '-aes-key', metavar='HEX',
-                      help='AES-128 or AES-256 key for Kerberos auth (pass-the-key). '
-                           '-aes-key is the impacket-style alias.')
+                      help='Use Kerberos. Ticket cache from KRB5CCNAME or --ccache; '
+                           'a TGT needs -dc-ip, service tickets do not.')
+    kerb.add_argument('-K', '--kdc', '-dc-ip', '--dc-ip', dest='kdc', metavar='HOST[:PORT]',
+                      help='Domain controller IP/FQDN (impacket-style -dc-ip). Needed with -k when '
+                           'the ccache holds only a TGT; looked up via DNS SRV when not given.')
+    kerb.add_argument('--aes-key', '-aes-key', '-aesKey', metavar='HEX',
+                      help='AES-128/256 key for pass-the-key (impacket-style -aesKey)')
     kerb.add_argument('--ccache', '--ticket-cache', metavar='FILE', dest='ticket_cache',
-                      help='Service ticket / TGT ccache file (from getST.py/getTGT.py '
-                           'or KRB5CCNAME). --ticket-cache is the legacy alias.')
+                      help='ccache from getTGT.py/getST.py (overrides KRB5CCNAME)')
     kerb.add_argument('--tgt', metavar='FILE',
                       help='TGT ccache/kirbi file (legacy — prefer --ccache)')
 
@@ -294,6 +314,20 @@ def validate_auth(args, parser, require_cred: bool = True):
 
     if getattr(args, 'ticket_cache', None) or getattr(args, 'tgt', None):
         ccache_info(args)
+
+    _KERBEROS_RUN['on'] = bool(getattr(args, 'kerberos', False) or getattr(args, 'ticket_cache', None)
+                               or getattr(args, 'tgt', None))
+    if _KERBEROS_RUN['on'] and not getattr(args, 'kdc', None):
+        # Titanis has its own Kerberos client: with a TGT it still needs the KDC to get service tickets
+        # (impacket's -dc-ip). Find it through DNS SRV like impacket would, or say what is missing.
+        kdc = _kdc_from_dns(getattr(args, 'domain', ''))
+        if kdc:
+            args.kdc = kdc
+            print(f'[*] KDC via DNS SRV: {kdc} (pass --dc-ip to override)', file=sys.stderr)
+        else:
+            print('[!] Kerberos without --dc-ip/-K: if the ccache holds only a TGT, Titanis cannot get '
+                  'service tickets ("No credential is available for server"). Pass --dc-ip <DC>.',
+                  file=sys.stderr)
 
     has_ccache = bool(getattr(args, 'ticket_cache', None) or getattr(args, 'tgt', None))
     if not getattr(args, 'username', None) and not getattr(args, 'kerberos', False) \
