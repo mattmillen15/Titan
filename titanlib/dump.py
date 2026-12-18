@@ -214,9 +214,11 @@ def _reg(subcmd, auth, host, extra, verbose=False, timeout=90):
 class _RegAccess:
     """How the remote registry on one host accepts our reads, learned by retry. A backup-restore open
     (-BackupSemantics) is refused on some builds while a plain read works, and the reverse on others;
-    the named pipe can also carry a different token than RPC-over-TCP. ``flags`` is what last worked."""
+    the named pipe can also carry a different token than RPC-over-TCP. Binds are made at packet privacy
+    (-EncryptRpc), like impacket's registry client: a registry service may only impersonate privacy-level
+    binds, and an integrity-level bind then reads the registry as a non-admin. ``flags`` is what last worked."""
     def __init__(self, force_smb=False):
-        self.flags = ['-BackupSemantics'] + (['-PreferSmb'] if force_smb else [])
+        self.flags = ['-BackupSemantics', '-EncryptRpc'] + (['-PreferSmb'] if force_smb else [])
         self.announced = False
         self.last_error = ''
 
@@ -225,9 +227,10 @@ class _RegAccess:
         variants = []
         for b in (backup, not backup):
             for s in (smb, not smb):
-                v = (['-BackupSemantics'] if b else []) + (['-PreferSmb'] if s else [])
+                v = (['-BackupSemantics'] if b else []) + (['-PreferSmb'] if s else []) + ['-EncryptRpc']
                 if v not in variants:
                     variants.append(v)
+        variants.append([f for f in variants[0] if f != '-EncryptRpc'])   # last resort: an integrity-level bind
         out = ''
         for i, v in enumerate(variants):
             out, _rc, err = _run(REG_BIN, subcmd, auth, [host] + v + extra,
