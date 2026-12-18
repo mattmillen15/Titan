@@ -98,15 +98,17 @@ def make_env() -> dict:
 # ── Subprocess runner ─────────────────────────────────────────────────────────
 
 def run(binary: str, subcmd: str, auth: list, extra: list,
-        verbose: bool = False, timeout: int = 90):
-    """Run a Titanis binary subcommand, return (stdout, returncode)."""
+        verbose: bool = False, timeout: int = 90, with_stderr: bool = False):
+    """Run a Titanis binary subcommand, return (stdout, returncode[, stderr])."""
+    def _ret(out, rc, err=''):
+        return (out, rc, err) if with_stderr else (out, rc)
     if binary is None:
         print(
             f'  [!] Titanis binary not found for "{subcmd}" — '
             'run install.sh with TITANIS_PATH set to the linux-x64 directory.',
             file=sys.stderr,
         )
-        return '', 127
+        return _ret('', 127)
     cmd = [binary, subcmd] + auth + extra
     if verbose:
         print(f'  >> {" ".join(cmd)}', file=sys.stderr)
@@ -116,17 +118,19 @@ def run(binary: str, subcmd: str, auth: list, extra: list,
         if verbose and r.stderr:
             for line in r.stderr.splitlines():
                 print(f'  [!] {line.strip()}', file=sys.stderr)
-        return r.stdout, r.returncode
+        # Titanis tools exit 0 on most failures (access denied, connection refused): the
+        # reason is only ever in stderr, so callers that diagnose a miss ask for it.
+        return _ret(r.stdout, r.returncode, r.stderr)
     except subprocess.TimeoutExpired:
         print(f'  [!] Timeout: {os.path.basename(binary)} {subcmd}', file=sys.stderr)
-        return '', 1
+        return _ret('', 1, 'timeout')
     except FileNotFoundError:
         print(f'  [!] Binary not found: {binary}', file=sys.stderr)
-        return '', 127
+        return _ret('', 127, 'binary not found')
     except Exception as e:
         print(f'  [!] Error running {os.path.basename(binary)} {subcmd}: {e}',
               file=sys.stderr)
-        return '', 1
+        return _ret('', 1, str(e))
 
 
 # ── Argument helpers ──────────────────────────────────────────────────────────
