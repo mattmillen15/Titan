@@ -2126,8 +2126,11 @@ class _RemoteRegistry:
                 elif _rc != 0:
                     print(f'[!] RemoteRegistry: failed to start (rc={_rc})',
                           file=sys.stderr)
+            elif state:
+                if self._verbose:
+                    print(f'[*] RemoteRegistry: already running', file=sys.stderr)
             elif self._verbose:
-                print(f'[*] RemoteRegistry: already running', file=sys.stderr)
+                print('[*] RemoteRegistry: state unknown (SCM query gave no records)', file=sys.stderr)
         except Exception as e:
             if self._verbose:
                 print(f'  [!] RemoteRegistry enable failed: {e}', file=sys.stderr)
@@ -2255,8 +2258,12 @@ def dump_host(host, args, auth):
                        f'    tool works, run with -v and compare the open it uses; otherwise the account is not admin here.')
                 status = 'registry read refused (no admin token on the registry session)'
             else:
+                hint = ('    Kerberos: the system Kerberos library could not use the ticket for this server - /etc/krb5.conf\n'
+                        '    needs the realm: [libdefaults] default_realm, [realms] <REALM> = { kdc = <dc-ip> },\n'
+                        '    [domain_realm] .<domain> = <REALM>\n') if 'No credential is available' in why else (
+                       f'    Kerberos: ccache must have a cifs/ SPN — getST.py -spn cifs/{host} ...\n')
                 msg = (f'[!] {host} — syskey not retrieved: {why}\n'
-                       f'    Kerberos: ccache must have a cifs/ SPN — getST.py -spn cifs/{host} ...\n'
+                       + hint +
                        f'    Password/hash: verify credentials and network access (RPC 135 + dynamic ports, or 445)')
                 status = 'syskey not retrieved'
             print(msg, file=sys.stderr)
