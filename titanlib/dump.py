@@ -2259,10 +2259,11 @@ def dump_host(host, args, auth):
                        f'    tool works, run with -v and compare the open it uses; otherwise the account is not admin here.')
                 status = 'registry read refused (no admin token on the registry session)'
             else:
-                hint = ('    Kerberos: the system Kerberos library could not use the ticket for this server - /etc/krb5.conf\n'
-                        '    needs the realm: [libdefaults] default_realm, [realms] <REALM> = { kdc = <dc-ip> },\n'
-                        '    [domain_realm] .<domain> = <REALM>\n') if 'No credential is available' in why else (
-                       f'    Kerberos: ccache must have a cifs/ SPN — getST.py -spn cifs/{host} ...\n')
+                if 'No credential is available' in why:
+                    hint = ('    Kerberos: Titanis could not get a service ticket for this host - check the KDC is right\n'
+                            f'    (--dc-ip; DNS SRV gave {getattr(args, "kdc", None) or "nothing"}) and reachable on 88.\n')
+                else:
+                    hint = f'    Kerberos: ccache must have a cifs/ SPN — getST.py -spn cifs/{host} ...\n'
                 msg = (f'[!] {host} — syskey not retrieved: {why}\n'
                        + hint +
                        f'    Password/hash: verify credentials and network access (RPC 135 + dynamic ports, or 445)')
